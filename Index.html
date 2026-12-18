@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Barcode Generator</title>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    padding: 20px;
+    background: #101827;
+    color: white;
+    font-family: Arial, sans-serif;
+}
+
+.container {
+    max-width: 500px;
+    margin: auto;
+}
+
+h1 {
+    text-align: center;
+    color: #38bdf8;
+}
+
+.card {
+    background: #1e293b;
+    padding: 20px;
+    border-radius: 16px;
+    margin-top: 20px;
+}
+
+button {
+    width: 100%;
+    padding: 15px;
+    border: none;
+    border-radius: 10px;
+    margin-top: 12px;
+    background: #0284c7;
+    color: white;
+    font-size: 17px;
+    font-weight: bold;
+}
+
+button:disabled {
+    opacity: 0.5;
+}
+
+video {
+    width: 100%;
+    border-radius: 12px;
+    margin-top: 10px;
+    background: black;
+}
+
+input {
+    width: 100%;
+    padding: 15px;
+    font-size: 20px;
+    border-radius: 10px;
+    border: none;
+    margin-top: 10px;
+}
+
+#barcode {
+    width: 100%;
+    background: white;
+    padding: 15px;
+    margin-top: 20px;
+    border-radius: 10px;
+}
+
+#status {
+    color: #38bdf8;
+    text-align: center;
+    margin-top: 15px;
+}
+
+.hidden {
+    display: none;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>▥ BARCODE GENERATOR</h1>
+<p style="text-align:center">
+Камера → Разпознаване → Баркод
+</p>
+
+<div class="card">
+
+<h3>1. Сканирай цифрите</h3>
+
+<video id="video" autoplay playsinline class="hidden"></video>
+
+<button onclick="startCamera()">📷 Отвори камерата</button>
+
+<button onclick="capture()" id="captureBtn" disabled>
+Заснеми
+</button>
+
+<canvas id="canvas" class="hidden"></canvas>
+
+<button onclick="document.getElementById('photo').click()">
+Избери снимка
+</button>
+
+<input type="file" id="photo" accept="image/*" capture="environment" class="hidden">
+
+</div>
+
+<div class="card">
+
+<h3>2. Разпознат номер</h3>
+
+<input id="number" type="text" inputmode="numeric"
+placeholder="Цифрите ще се появят тук">
+
+<button onclick="recognize()">
+Разпознай цифрите
+</button>
+
+</div>
+
+<div class="card">
+
+<h3>3. Генерирай баркод</h3>
+
+<button onclick="generate()">
+ГЕНЕРИРАЙ БАРКОД
+</button>
+
+<svg id="barcode"></svg>
+
+<button onclick="downloadBarcode()">
+⬇ Запази баркода
+</button>
+
+</div>
+
+<p id="status">Готов за работа.</p>
+
+</div>
+
+<script>
+
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const number = document.getElementById("number");
+const statusText = document.getElementById("status");
+
+let stream = null;
+
+async function startCamera() {
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+                facingMode: "environment"
+            },
+            audio: false
+        });
+
+        video.srcObject = stream;
+        video.classList.remove("hidden");
+
+        document.getElementById("captureBtn").disabled = false;
+
+        statusText.textContent = "Камерата е включена.";
+
+    } catch (error) {
+        statusText.textContent = "Няма достъп до камерата.";
+    }
+}
+
+async function capture() {
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    canvas.getContext("2d").drawImage(
+        video, 0, 0, canvas.width, canvas.height
+    );
+
+    await recognizeImage(canvas);
+
+}
+
+async function recognizeImage(image) {
+
+    try {
+        statusText.textContent = "Разпознавам цифрите...";
+
+        const result = await Tesseract.recognize(
+            image,
+            "eng",
+            {
+                logger: m => {
+                    if (m.status === "recognizing text") {
+                        statusText.textContent =
+                        "Разпознаване: " +
+                        Math.round(m.progress * 100) + "%";
+                    }
+                }
+            }
+        );
+
+        const digits = result.data.text.replace(/[^0-9]/g, "");
+
+        number.value = digits;
+
+        statusText.textContent = digits
+            ? "Разпознаването приключи!"
+            : "Не открих цифри. Опитай отново.";
+
+    } catch (error) {
+        statusText.textContent = "Грешка при разпознаването.";
+    }
+}
+
+async function recognize() {
+
+    if (canvas.width > 0) {
+        await recognizeImage(canvas);
+    } else {
+        statusText.textContent = "Първо направи снимка.";
+    }
+}
+
+document.getElementById("photo").addEventListener(
+    "change", async function(event) {
+
+        const file = event.target.files[0];
+
+        if (!file) return;
+
+        statusText.textContent = "Зареждам снимката...";
+
+        const img = new Image();
+
+        img.onload = async function() {
+            canvas.width = img.width;
+            canvas.height = img.height;
+
+            canvas.getContext("2d").drawImage(img, 0, 0);
+
+            await recognizeImage(canvas);
+
+            URL.revokeObjectURL(img.src);
+        };
+
+        img.src = URL.createObjectURL(file);
+    }
+);
+
+function generate() {
+
+    const value = number.value.trim();
+
+    if (!value) {
+        statusText.textContent = "Въведи номер първо.";
+        return;
+    }
+
+    try {
+        JsBarcode("#barcode", value, {
+            format: "CODE128",
+            width: 2,
+            height: 100,
+            displayValue: true,
+            fontSize: 18,
+            margin: 10,
+            background: "#ffffff",
+            lineColor: "#000000"
+        });
+
+        statusText.textContent = "Баркодът е генериран успешно!";
+
+    } catch (error) {
+        statusText.textContent = "Грешка при генерирането.";
+    }
+}
+
+function downloadBarcode() {
+
+    const svg = document.getElementById("barcode");
+
+    if (!svg.innerHTML) {
+        statusText.textContent = "Първо генерирай баркод.";
+        return;
+    }
+
+    const data = new XMLSerializer().serializeToString(svg);
+
+    const blob = new Blob([data], {
+        type: "image/svg+xml;charset=utf-8"
+    });
+
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "barcode.svg";
+    a.click();
+
+    URL.revokeObjectURL(url);
+}
+
+</script>
+
+</body>
+</html>
